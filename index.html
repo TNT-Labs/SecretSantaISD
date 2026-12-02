@@ -241,6 +241,15 @@ h2.section { font-family: var(--serif); font-style: italic; font-size: clamp(1.9
 @keyframes rise { from { opacity: 0; transform: translateY(18px) scale(.95); } }
 @keyframes swing { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
 .actions-foot { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 26px; }
+/* Menu organizzatore a scomparsa: evita click involontari sui comandi delicati */
+.org-menu { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 30px; }
+.org-menu-toggle { opacity: .75; }
+.org-menu-toggle[aria-expanded="true"] { opacity: 1; border-color: rgba(255, 215, 122, .5); }
+.org-menu-toggle .chev { display: inline-block; transition: transform .25s; }
+.org-menu-toggle[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.org-menu-panel { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; padding: 12px; border-radius: 20px; border: 1px solid var(--line); background: rgba(5, 8, 25, .72); box-shadow: var(--shadow); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); animation: menuIn .28s cubic-bezier(.2, 1.3, .4, 1) both; }
+.org-menu-panel[hidden] { display: none; }
+@keyframes menuIn { from { opacity: 0; transform: translateY(-8px) scale(.96); } }
 
 
 /* ---------- Note / status ---------- */
@@ -347,7 +356,7 @@ code.hash { display: block; margin-top: 10px; padding: 12px; border-radius: 12px
 .after.show { opacity: 1; transform: none; pointer-events: auto; }
 .info-pills { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .info-pills span { padding: 6px 12px; border-radius: 999px; background: rgba(255, 255, 255, .08); border: 1px solid var(--line); font-size: .92rem; }
-.secret-note { color: var(--muted); font-size: .9rem; margin: 0; }
+.secret-note { color: #d5dbf5; font-size: .95rem; margin: 0; max-width: 34ch; text-wrap: balance; }
 
 /* Draw animation */
 .draw-scene { position: relative; width: min(560px, 92vw); aspect-ratio: 1; display: grid; place-items: center; }
@@ -1042,8 +1051,8 @@ code.hash { display: block; margin-top: 10px; padding: 12px; border-radius: 12px
           </div>
           <div class="after">
             <div class="info-pills">${pills}</div>
-            <p class="secret-note">Shhh… è un segreto! 🤐 Non dirlo a nessuno.</p>
-            <button class="btn primary big" data-a="done">Fatto, nascondi 🎄</button>
+            <p class="secret-note">Prendi ciò che è tuo, annuncia con orgoglio il nome e scopri il regalo! 🎁</p>
+            <button class="btn primary big" data-a="done">Avanti il prossimo! 🎄</button>
           </div>
         </div>
       </div>`, () => { sfx.close(); finish(); }, () => { closed = true; });
@@ -1135,7 +1144,8 @@ code.hash { display: block; margin-top: 10px; padding: 12px; border-radius: 12px
     setupHash: '',
     csv: { status: 'idle', people: [], errors: [] },
     draw: null,
-    busy: false
+    busy: false,
+    menuOpen: false
   };
 
   function sanitizeDraw(d) {
@@ -1348,10 +1358,13 @@ code.hash { display: block; margin-top: 10px; padding: 12px; border-radius: 12px
           </button>`;
         }).join('')}
       </div>
-      <div class="actions-foot">
-        <button class="btn small" data-action="reset-seen">🔄 Azzera "già scoperto"</button>
-        <button class="btn small danger" data-action="draw">🔁 Rifai estrazione</button>
-        <button class="btn small" data-action="logout">🚪 Esci</button>
+      <div class="org-menu">
+        <button class="btn small org-menu-toggle" data-action="toggle-menu" aria-expanded="${org.menuOpen}" aria-controls="orgMenu">⚙️ Opzioni organizzatore <span class="chev" aria-hidden="true">▾</span></button>
+        <div class="org-menu-panel" id="orgMenu" ${org.menuOpen ? '' : 'hidden'}>
+          <button class="btn small" data-action="reset-seen">🔄 Azzera "già scoperto"</button>
+          <button class="btn small danger" data-action="draw">🔁 Rifai estrazione</button>
+          <button class="btn small" data-action="logout">🚪 Esci</button>
+        </div>
       </div>`;
   }
 
@@ -1404,7 +1417,18 @@ code.hash { display: block; margin-top: 10px; padding: 12px; border-radius: 12px
 
   // ============ Events ============
   const app = $('#app');
+  function setMenu(open) {
+    org.menuOpen = open;
+    const panel = $('#orgMenu'), toggle = $('.org-menu-toggle');
+    if (panel) panel.hidden = !open;
+    if (toggle) toggle.setAttribute('aria-expanded', String(open));
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && org.menuOpen && !overlayRoot.childElementCount) { setMenu(false); $('.org-menu-toggle')?.focus(); }
+  });
+
   document.addEventListener('click', (e) => {
+    if (org.menuOpen && !e.target.closest('.org-menu')) setMenu(false);
     const b = e.target.closest('[data-action]');
     if (!b || b.disabled || b.closest('.overlay')) return;
     const own = ['sound', 'draw', 'reveal', 'music'];
@@ -1419,10 +1443,11 @@ code.hash { display: block; margin-top: 10px; padding: 12px; border-radius: 12px
         break;
       case 'sound': prefs.sound = !prefs.sound; store.save(PREFS_KEY, prefs); renderSoundBtn(); if (prefs.sound) sfx.toggleOn(); else sfx.mute(); break;
       case 'reload-csv': loadCSV(); break;
-      case 'draw': sfx.tap(); doDraw(); break;
+      case 'draw': sfx.tap(); setMenu(false); doDraw(); break;
       case 'reveal': sfx.select(); if (org.draw) revealFor(drawNames(org.draw)[Number(b.dataset.i)]); break;
-      case 'reset-seen': resetSeen(); break;
-      case 'logout': logout(); break;
+      case 'toggle-menu': setMenu(!org.menuOpen); break;
+      case 'reset-seen': setMenu(false); resetSeen(); break;
+      case 'logout': setMenu(false); logout(); break;
       case 'copy-hash': copyText(`"passwordHash": "${org.setupHash}"`).then((ok) => toast(ok ? 'Copiato 📋' : 'Copia non riuscita', !ok)); break;
     }
   });
